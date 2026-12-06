@@ -12,7 +12,7 @@ if [[ "$test_mode" == docker ]]; then
   }
   mysql_test() {
     docker exec -i "$test_container" sh -c \
-      'exec mysql --default-character-set=utf8mb4 -N -B -uroot -p"$MYSQL_ROOT_PASSWORD" "$@"' sh "$@"
+      'exec mysql --protocol=TCP --host=127.0.0.1 --default-character-set=utf8mb4 -N -B -uroot -p"$MYSQL_ROOT_PASSWORD" "$@"' sh "$@"
   }
 elif [[ "$test_mode" == local-socket ]]; then
   : "${MYSQL_TEST_ALLOWED_DATADIR:?Specify the isolated local MySQL datadir}"
