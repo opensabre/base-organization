@@ -12,7 +12,7 @@ if [[ "$test_mode" == docker ]]; then
   }
   mysql_test() {
     docker exec -i "$test_container" sh -c \
-      'exec mysql --default-character-set=utf8mb4 -N -B -uroot -p"$MYSQL_ROOT_PASSWORD" "$@"' sh "$@"
+      'exec mysql --protocol=TCP --host=127.0.0.1 --default-character-set=utf8mb4 -N -B -uroot -p"$MYSQL_ROOT_PASSWORD" "$@"' sh "$@"
   }
 elif [[ "$test_mode" == local-socket ]]; then
   : "${MYSQL_TEST_ALLOWED_DATADIR:?Specify the isolated local MySQL datadir}"
@@ -45,6 +45,7 @@ new_migration="$migration_root/dml/V20260915_01__dml_add_iqc_label_navigation_an
 scheme_migration="$migration_root/dml/V20260917_01__dml_add_iqc_scheme_permissions.sql"
 review_migration="$migration_root/dml/V20260927_01__dml_add_iqc_label_review_resources.sql"
 business_result_migration="$migration_root/dml/V20260928_01__dml_add_iqc_business_result_resource.sql"
+model_delete_migration="$migration_root/dml/V20261206_01__dml_grant_iac_model_delete_to_iqc_manage_roles.sql"
 test_database_prefix="iqc_label_permissions_$$"
 cleanup() {
   for scenario in fresh upgrade; do
@@ -58,7 +59,7 @@ for scenario in fresh upgrade; do
   mysql_test -e "CREATE DATABASE $test_database CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
   mysql_test "$test_database" < "$migration_root/baseline/B20260831_02__baseline.sql"
   while IFS= read -r migration; do
-    [[ "$migration" == "$new_migration" || "$migration" == "$scheme_migration" || "$migration" == "$review_migration" || "$migration" == "$business_result_migration" ]] && continue
+    [[ "$migration" == "$new_migration" || "$migration" == "$scheme_migration" || "$migration" == "$review_migration" || "$migration" == "$business_result_migration" || "$migration" == "$model_delete_migration" ]] && continue
     mysql_test "$test_database" < "$migration"
   done < <(find "$migration_root/dml" -name '*.sql' -print | sort)
 
@@ -94,16 +95,28 @@ VALUES
     ('2100000000000000031', 'iqc:result:business:view', 'iqc', 'test', '/api/iqc/results/business', 'GET', 'iqc-platform', 'iqc', 'ANNOTATION', 'PENDING', 'test', 'test');
 SQL
   fi
+  mysql_test "$test_database" <<'SQL'
+INSERT INTO base_org_resource
+    (id, code, type, name, url, method, application, product_code, source, status, created_by, updated_by)
+VALUES
+    ('2100000000000000051', 'iqc:model:manage', 'iqc', 'test', '/api/iqc/agent-assets/models', 'POST', 'iqc-platform', 'iqc', 'ANNOTATION', 'STALE', 'test', 'test');
+INSERT INTO base_org_role_resource
+    (id, role_id, resource_id, created_by, updated_by)
+VALUES
+    ('2100000000000000052', '104', '2100000000000000051', 'test', 'test');
+SQL
   runtime_counts="$(mysql_test "$test_database" -e 'SELECT (SELECT COUNT(*) FROM base_org_user), (SELECT COUNT(*) FROM base_org_user_role);')"
   for iteration in 1 2; do
     mysql_test "$test_database" < "$new_migration"
     mysql_test "$test_database" < "$scheme_migration"
     mysql_test "$test_database" < "$review_migration"
     mysql_test "$test_database" < "$business_result_migration"
+    mysql_test "$test_database" < "$model_delete_migration"
     [[ "$(mysql_test "$test_database" < "$repository_root/src/test/resources/db/migration/iqc-label-permissions-assertions.sql")" == PASS ]]
     [[ "$(mysql_test "$test_database" < "$repository_root/src/test/resources/db/migration/iqc-scheme-permissions-assertions.sql")" == PASS ]]
     [[ "$(mysql_test "$test_database" < "$repository_root/src/test/resources/db/migration/iqc-label-review-permissions-assertions.sql")" == PASS ]]
     [[ "$(mysql_test "$test_database" < "$repository_root/src/test/resources/db/migration/iqc-business-result-permissions-assertions.sql")" == PASS ]]
+    [[ "$(mysql_test "$test_database" < "$repository_root/src/test/resources/db/migration/iqc-model-delete-permissions-assertions.sql")" == PASS ]]
     [[ "$(mysql_test "$test_database" -e 'SELECT (SELECT COUNT(*) FROM base_org_user), (SELECT COUNT(*) FROM base_org_user_role);')" == "$runtime_counts" ]]
   done
   if [[ "$scenario" == upgrade ]]; then
@@ -114,5 +127,5 @@ SQL
     [[ "$(mysql_test "$test_database" -e "SELECT COUNT(*) FROM base_org_resource WHERE code LIKE 'iqc:review:label:%' AND id LIKE '210000000000000002%';")" == 4 ]]
     [[ "$(mysql_test "$test_database" -e "SELECT id FROM base_org_resource WHERE code='iqc:result:business:view';")" == 2100000000000000031 ]]
   fi
-  echo "PASS $scenario: label/scheme/review/business-result resources, four-role boundaries, unchanged users, repeat run"
+  echo "PASS $scenario: label/scheme/review/business-result/model-delete resources, role boundaries, unchanged users, repeat run"
 done

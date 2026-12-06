@@ -50,6 +50,13 @@ CI 的 `IQC Label Permission Regression` 在显式标记的隔离 MySQL 容器�
 
 ## 规划
 
+### IAC 模型配置删除授权（已批准，待发布）
+
+`V20261206_01__dml_grant_iac_model_delete_to_iqc_manage_roles.sql` 注册并激活
+`DELETE /api/iac/agent-assets/models/{id}` 的 `iac:model:delete` 资源，再将其授予已有
+`iqc:model:manage` 资源授权的同一批角色。当前为 IQC 模型管理员角色；不新增菜单、按钮、用户或角色，
+也不授予未持有模型管理权限的角色。迁移重复执行安全，隔离回归覆盖资源定义和角色授权边界。
+
 ### IQC 业务方案（待部署）
 
 `V20260917_01__dml_add_iqc_scheme_permissions.sql` 新增专家业务方案页面及发布/使用按钮。
